@@ -54,3 +54,30 @@ def test_admin_writes_are_audited(client, make_user, db_session):
         ("delete", f"user:{admin.id}", str(bot_id)),
     ]
     assert logs[1].changes["system_prompt"] == ["a", "b"]
+
+
+def test_update_from_stale_page_is_rejected(client, admin_headers, db_session):
+    from datetime import UTC, datetime
+
+    from app.chatbots.models import Chatbot
+
+    bot = client.post(URL, json={"name": "bot", "system_prompt": "a"}, headers=admin_headers).json()["data"]
+    url = f"{URL}/{bot['id']}"
+    # 別人在這之後改過(直接寫入時間:SQLite 的 CURRENT_TIMESTAMP 只有秒,連續兩次更新分不出來)
+    db_session.query(Chatbot).update({"system_prompt": "b", "updated_at": datetime(2030, 1, 1, 0, 0, 0, 123456, UTC)})
+    db_session.commit()
+
+    stale = client.put(
+        url, json={"system_prompt": "c", "expected_updated_at": bot["updated_at"]}, headers=admin_headers
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["reason"] == "stale_update"
+    assert client.get(url, headers=admin_headers).json()["data"]["system_prompt"] == "b"
+
+    # 重新載入後可以存;毫秒精度(JavaScript Date)也算同一個版本
+    fresh = client.put(
+        url, json={"system_prompt": "c", "expected_updated_at": "2030-01-01T00:00:00.123Z"}, headers=admin_headers
+    )
+    assert fresh.status_code == 200
+    # 沒帶就不檢查
+    assert client.put(url, json={"system_prompt": "d"}, headers=admin_headers).status_code == 200

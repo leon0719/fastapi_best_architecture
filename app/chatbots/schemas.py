@@ -21,6 +21,9 @@ class ChatbotUpdate(BaseModel):
     description: str | None = None
     system_prompt: str | None = None
     is_active: bool | None = None
+    expected_updated_at: datetime | None = Field(
+        None, description="updated_at of the copy being edited; 409 stale_update if it changed since. Omit to skip."
+    )
 
 
 class ChatbotRead(BaseModel):

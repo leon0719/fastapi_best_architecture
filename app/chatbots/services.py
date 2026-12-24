@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.audit.services import record_audit, snapshot
 from app.chatbots.models import Chatbot
 from app.chatbots.schemas import ChatbotCreate, ChatbotUpdate
+from app.common.db.stale import ensure_not_stale
 from app.common.exceptions import ConflictException, ErrorCode, NotFoundException
 
 
@@ -52,7 +53,11 @@ class ChatbotService:
         return chatbot
 
     def update_chatbot(self, chatbot_id: int, data: ChatbotUpdate, actor: str | None = None) -> Chatbot:
-        chatbot = self.get_chatbot(chatbot_id)
+        # 鎖住該列再比對;populate_existing 讓已在 session 裡的物件也重讀最新值
+        chatbot = self.db.get(Chatbot, chatbot_id, with_for_update=True, populate_existing=True)
+        if not chatbot:
+            raise NotFoundException(f"Chatbot with id {chatbot_id} not found")
+        ensure_not_stale(chatbot.updated_at, data.expected_updated_at)
         before = snapshot(chatbot)
         if data.name is not None:
             existing = self.db.query(Chatbot).filter(Chatbot.name == data.name, Chatbot.id != chatbot_id).first()

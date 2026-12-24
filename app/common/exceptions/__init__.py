@@ -17,6 +17,7 @@ class ErrorCode(StrEnum):
     PERMISSION_DENIED = "permission_denied"
     NOT_FOUND = "not_found"
     CONFLICT = "conflict"
+    STALE_UPDATE = "stale_update"
     EXTERNAL_API_ERROR = "external_api_error"
     INTERNAL_ERROR = "internal_error"
     RATE_LIMITED = "rate_limited"

@@ -113,6 +113,9 @@ Follow `app/users/services.py`:
 - Failures the frontend must distinguish carry their own `reason`: add the code to `ErrorCode` first, then
   `ConflictException(msg, reason=ErrorCode.XXX_NAME_TAKEN)` (see `app/users/services.py`).
 - Writes: `add` → `commit` → `refresh`, wrapped in `try / except Exception: rollback; logger.exception(...); raise`.
+- Editable from a form that several people can have open → stale-page guard: `XxxRead` returns `updated_at`,
+  `XxxUpdate` takes optional `expected_updated_at`, and the service loads the row `with_for_update=True`, then
+  calls `ensure_not_stale()` (`app/common/db/stale.py`; see `update_chatbot`). Mismatch → 409 `stale_update`.
 - Log prefix `[Service]`, with the resource ID.
 
 **Gate**: in `app/products/tests/test_services.py`, write a test for every business rule and exception
