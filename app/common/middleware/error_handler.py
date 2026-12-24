@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from loguru import logger
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.common.core.request_context import REQUEST_ID_HEADER, get_request_id
@@ -65,6 +66,17 @@ def setup_exception_handlers(app: FastAPI) -> None:
         logger.warning(f"[Error] 429 rate limited - path: {request.url.path}, limit: {exc.detail}")
         return _error_response(
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests, please try again later", ErrorCode.RATE_LIMITED
+        )
+
+    @app.exception_handler(DataError)
+    async def data_error_handler(request: Request, exc: DataError) -> JSONResponse:
+        """輸入含 NUL(\\x00):Postgres 的文字與 JSON 欄位不收,是 client 的錯 → 422。其他 DataError 照舊 500。"""
+        detail = str(exc.orig)
+        if "NUL (0x00)" not in detail and "\\u0000" not in detail:
+            return await general_exception_handler(request, exc)
+        logger.warning(f"[Error] 422 NUL character in input - path: {request.url.path}")
+        return _error_response(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Input contains a NUL character", ErrorCode.VALIDATION_ERROR
         )
 
     @app.exception_handler(Exception)

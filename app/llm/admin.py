@@ -1,11 +1,10 @@
 """Admin view for LLM usage(唯讀;按月彙總用 `make llm-cost`)。"""
 
-from sqladmin import ModelView
-
+from app.common.core.admin import SafeExportView
 from app.llm.models import LlmUsage
 
 
-class LlmUsageAdmin(ModelView, model=LlmUsage):
+class LlmUsageAdmin(SafeExportView, model=LlmUsage):
     name = "LLM Usage"
     name_plural = "LLM Usage"
     icon = "fa-solid fa-coins"

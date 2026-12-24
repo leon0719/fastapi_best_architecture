@@ -35,6 +35,8 @@ Internet ─▶ host nginx(TLS、安全 header、/admin 白名單)─▶ 127.0.0
 
 - S3 權限優先用 EC2 instance role(只給該 prefix 的 `s3:PutObject`),容器裡不放 key;保留期用 bucket lifecycle rule 設定
   (例如 365 天),腳本不刪檔。
+- 告警:`BACKUP_HEARTBEAT_URL` 設成監控服務的 push URL(Uptime Kuma、healthchecks.io),每次上傳成功才會 ping;
+  監控端設「超過備份間隔 + 1 小時沒收到就告警」,備份失敗與容器停掉都抓得到。留空 = 不告警。
 - 格式是 `pg_dump -Fc`,還原:
   ```bash
   # 先停 app,避免還原期間有寫入

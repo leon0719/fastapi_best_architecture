@@ -6,7 +6,8 @@
 # - 保留期交給 bucket lifecycle rule(例如 db-backups/ 365 天後刪除),這裡不刪檔。
 # - 資料庫連線用 libpq 環境變數(PGHOST、PGUSER、PGPASSWORD、PGDATABASE),由 docker-compose.yml 給。
 # ponytail: 從容器啟動時間起算每 24 小時,不對齊固定時刻;要固定時刻再換 crond。
-# ponytail: 失敗只寫在容器 log、不會告警;要告警就在成功後打一個 heartbeat(例如 Uptime Kuma push monitor)。
+# - BACKUP_HEARTBEAT_URL(選填):每次成功後 GET 一次(Uptime Kuma push monitor、healthchecks.io 等)。
+#   備份失敗、容器停掉都靠「該來的 ping 沒來」偵測,見 docs/deployment.md。
 set -u
 
 if [ -z "${BACKUP_S3_URI:-}" ]; then
@@ -26,6 +27,10 @@ while true; do
   if pg_dump -Fc -f "$TMP/$name" \
     && aws s3 cp --only-show-errors --sse AES256 "$TMP/$name" "${BACKUP_S3_URI%/}/$name"; then
     echo "$(date -u +%FT%TZ) backup uploaded: ${BACKUP_S3_URI%/}/$name"
+    if [ -n "${BACKUP_HEARTBEAT_URL:-}" ]; then
+      # wget 的錯誤訊息丟掉:URL 本身就是憑證,不能進 log
+      wget -q -O /dev/null -T 10 "$BACKUP_HEARTBEAT_URL" 2>/dev/null || echo "$(date -u +%FT%TZ) heartbeat ping failed"
+    fi
   else
     echo "$(date -u +%FT%TZ) backup FAILED: $name"
   fi

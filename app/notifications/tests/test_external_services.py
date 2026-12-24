@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 import pytest
+from loguru import logger
 
 from app.common.exceptions import ExternalAPIException
 from app.notifications import external_services
@@ -99,3 +100,29 @@ def test_line_push_error_raises(monkeypatch):
 
     with pytest.raises(ExternalAPIException, match="429"):
         LineMessagingClient("token").push("U1", [], "retry-1")
+
+
+def test_partially_refused_recipients_are_logged_without_address(monkeypatch):
+    class FakeSMTP(smtplib.SMTP):
+        def __init__(self, host, port, timeout):
+            pass
+
+        def __exit__(self, *args):
+            pass
+
+        def starttls(self, *, context=None):
+            pass
+
+        def send_message(self, msg, *args, **kwargs):
+            return {"bad@example.com": (550, b"no such user")}
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="ERROR")
+    try:
+        SmtpMailer("smtp.test", 587, "", "", "from@example.com").send(["ok@example.com", "bad@example.com"], "s", "b")
+    finally:
+        logger.remove(sink)
+
+    assert any("refused: 1" in line for line in lines)
+    assert not any("bad@example.com" in line for line in lines)

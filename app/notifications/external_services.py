@@ -44,7 +44,9 @@ class SmtpMailer:
     def _deliver(self, server: smtplib.SMTP, message: EmailMessage) -> None:
         if self.username:
             server.login(self.username, self.password)
-        server.send_message(message)
+        refused = server.send_message(message)
+        if refused:  # 其他收件人已經收到,重送會重複寄,所以不 raise;地址是個資,只記數量
+            logger.error(f"[External] Email partially refused - refused: {len(refused)}")
 
 
 class LineMessagingClient:

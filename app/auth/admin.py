@@ -1,11 +1,10 @@
 """Admin view for AuthToken:只能看與刪除(刪除 = 強制登出),看不到 digest。"""
 
-from sqladmin import ModelView
-
 from app.auth.models import AuthToken
+from app.common.core.admin import SafeExportView
 
 
-class AuthTokenAdmin(ModelView, model=AuthToken):
+class AuthTokenAdmin(SafeExportView, model=AuthToken):
     """登入 token。刪除一筆 session 即撤銷該裝置的登入。"""
 
     name = "Auth Token"

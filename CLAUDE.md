@@ -58,7 +58,8 @@ Background: app/jobs/scheduler.py (PeriodicTask, Redis lock) · app/jobs/service
   `AppException` subclass.
 - **models.py** — SQLAlchemy 2.1 `Mapped[...]`. **No `class Meta`** — that is Django; SQLAlchemy silently
   ignores it. Indexes: `mapped_column(index=True)` or `__table_args__`; ordering: `order_by()` in the query.
-- **admin.py** — SQLAdmin `ModelView`; every model is registered.
+- **admin.py** — inherit `AdminAuditMixin` (editable) or `SafeExportView` (read-only), never bare `ModelView`; every model
+  is registered. A custom `@action` is a GET: check `from_admin_page(request)` first.
 - **external_services.py** — the *only* place third-party HTTP calls live (ruff `TID251`). Create it only when needed.
 - **utils.py** — pure functions, no DB, no external APIs. Create it only when needed.
 - **tests/** — `test_services.py` (every business rule and exception branch) + `test_views.py` (status code and response body).

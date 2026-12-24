@@ -5,8 +5,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.audit.models import AuditLog
 from app.common.core.config import config
-from app.common.exceptions import BadRequestException, UnauthorizedException
+from app.common.exceptions import BadRequestException, ConflictException, NotFoundException, UnauthorizedException
 from app.notifications.models import Channel, OutboxNotification
 from app.notifications.services import LineWebhookService, NotificationService
 from app.notifications.tests.fakes import FakeLine, FakeMailer
@@ -157,3 +158,88 @@ def test_retention_task_uses_setting(db_session, clock, monkeypatch):
     db_session.commit()
 
     assert OutboxRetentionTask().run(db_session) == "deleted: 1"
+
+
+def test_no_transaction_is_held_while_sending(db_session, clock):
+    class Probe(FakeMailer):
+        def send(self, to, subject, body):
+            assert not db_session.in_transaction()  # SMTP 慢時不能占住 DB 連線與列鎖
+            super().send(to, subject, body)
+
+    mailer = Probe()
+    service = NotificationService(db_session, mailer=mailer, now=clock)
+    service.enqueue_email(["a@example.com"], "Hi", "Body")
+    db_session.commit()
+
+    assert service.dispatch_pending()["sent"] == 1
+    assert len(mailer.sent) == 1
+
+
+def test_crashed_send_is_retried_only_after_lease_expires(db_session, clock):
+    service = NotificationService(db_session, mailer=FakeMailer(), now=clock)
+    service.enqueue_email(["a@example.com"], "Hi", "Body")
+    db_session.commit()
+    assert service._claim() is not None  # 占用後 worker 當機
+
+    assert service.dispatch_pending()["sent"] == 0
+    clock.now += timedelta(minutes=5)
+    assert service.dispatch_pending()["sent"] == 1
+
+
+def test_late_failure_does_not_overwrite_the_successor(db_session, clock):
+    service = NotificationService(db_session, mailer=FakeMailer(), now=clock)
+    row = service.enqueue_email(["a@example.com"], "Hi", "Body")
+    db_session.commit()
+    stale = service._claim()
+    assert stale is not None
+    clock.now += timedelta(minutes=5)
+    assert service.dispatch_pending()["sent"] == 1  # 占用過期,別的 worker 接手寄出
+
+    service._record_failure(stale, "timeout")
+
+    assert row.retry_count == 0
+    assert row.last_error is None
+
+
+def test_broken_row_does_not_block_the_queue(db_session, clock):
+    mailer = FakeMailer()
+    service = NotificationService(db_session, mailer=mailer, now=clock)
+    bad = OutboxNotification(channel="email", recipient="x", payload={}, next_attempt_at=clock())  # 缺 to
+    db_session.add(bad)
+    db_session.flush()
+    service.enqueue_email(["a@example.com"], "Hi", "Body")
+    db_session.commit()
+
+    assert service.dispatch_pending() == {"sent": 1, "failed": 1, "abandoned": 0}
+    assert bad.last_error == "KeyError"
+
+
+def test_resend_requeues_abandoned_and_audits(db_session, clock):
+    mailer = FakeMailer()
+    service = NotificationService(db_session, mailer=mailer, now=clock)
+    row = service.enqueue_email(["a@example.com"], "Hi", "Body")
+    row.abandoned_at, row.retry_count, row.last_error = clock(), 5, "boom"
+    db_session.commit()
+
+    service.resend(row.id, actor="admin")
+
+    db_session.refresh(row)
+    assert row.abandoned_at is None
+    assert row.retry_count == 0
+    assert row.last_error is None
+    log = db_session.query(AuditLog).one()
+    assert (log.action, log.target_id, log.actor) == ("resend", str(row.id), "admin")
+    assert "payload" not in log.changes  # 內文是個資,不進稽核
+    assert service.dispatch_pending()["sent"] == 1
+
+
+def test_resend_rejects_missing_and_not_abandoned(db_session, clock):
+    service = NotificationService(db_session, now=clock)
+    row = service.enqueue_line("U1", "hi")
+    db_session.commit()
+
+    with pytest.raises(ConflictException):
+        service.resend(row.id, actor="admin")
+    with pytest.raises(NotFoundException):
+        service.resend(999, actor="admin")
+    assert db_session.query(AuditLog).count() == 0

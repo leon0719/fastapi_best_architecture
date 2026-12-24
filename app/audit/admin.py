@@ -2,7 +2,7 @@
 
 任何 ModelView 繼承 AdminAuditMixin 就會記錄後台的新增、修改、刪除:
 
-    class ProductAdmin(AdminAuditMixin, ModelView, model=Product):
+    class ProductAdmin(AdminAuditMixin, model=Product):
         audit_masked_fields = frozenset({"license_key"})  # 額外要遮罩的欄位(password/token 等已預設遮罩)
 """
 
@@ -10,7 +10,6 @@ from typing import Any, ClassVar, cast
 from zoneinfo import ZoneInfo
 
 from markupsafe import Markup
-from sqladmin import ModelView
 from sqladmin.filters import AllUniqueStringValuesFilter, StaticValuesFilter
 from sqladmin.helpers import get_object_identifier
 from sqlalchemy.orm import Session, sessionmaker
@@ -19,12 +18,13 @@ from starlette.requests import Request
 
 from app.audit.models import AuditLog, AuditSource
 from app.audit.services import record_audit, snapshot
+from app.common.core.admin import SafeExportView
 from app.common.core.request_context import client_ip
 
 ADMIN_ACTOR = "admin"  # 後台是單一共用帳密,分不出是哪個人;能留的是時間、IP、改了什麼
 
 
-class AdminAuditMixin(ModelView):
+class AdminAuditMixin(SafeExportView):
     """後台對這個 model 的新增、修改、刪除都留一筆 AuditLog。
 
     掛在 sqladmin 的 insert_model / update_model / delete_model,而不是 on_model_change 這些 hook:
@@ -89,7 +89,7 @@ class AdminAuditMixin(ModelView):
 
 
 _TAIPEI = ZoneInfo("Asia/Taipei")
-_ACTIONS = {"create": "新增", "update": "修改", "delete": "刪除"}
+_ACTIONS = {"create": "新增", "update": "修改", "delete": "刪除", "resend": "重新寄送"}
 
 
 def _value(value: Any) -> str:
@@ -122,7 +122,7 @@ def _time_text(model: AuditLog, _attribute: str) -> str:
     return model.created_at.astimezone(_TAIPEI).strftime("%Y-%m-%d %H:%M:%S")
 
 
-class AuditLogAdmin(ModelView, model=AuditLog):
+class AuditLogAdmin(SafeExportView, model=AuditLog):
     """稽核軌跡,只能看。"""
 
     name = "Audit Log"
