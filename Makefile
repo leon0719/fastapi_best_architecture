@@ -11,6 +11,9 @@
 COMPOSE_DEV = docker compose $(if $(wildcard .env.local),--env-file .env.local) -f docker-compose-dev.yml
 COMPOSE_PROD = docker compose $(if $(wildcard .env.prod),--env-file .env.prod) -f docker-compose.yml
 
+# build 時寫進 image(docker-compose.yml 的 build arg),Sentry 事件才知道是哪一版
+export GIT_COMMIT_SHA ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+
 # ===================
 # Help
 # ===================
@@ -36,7 +39,7 @@ help:
 	@echo "  make prod-backup       - 備份生產 DB (pg_dump -Fc,留最近 14 份)"
 	@echo "  make prod-migrate      - 先備份,再用新映像套用 migration (在 prod-up 之前)"
 	@echo "  make prod-up           - 先備份,再啟動生產容器"
-	@echo "  make prod-deploy       - 備份 → build → migrate → up (CD 用這個)"
+	@echo "  make prod-deploy       - 備份 → build → migrate → up,沒通過健康檢查就自動回退 (CD 用這個)"
 	@echo "  make prod-down         - 停止生產容器"
 	@echo "  make prod-logs         - 查看生產日誌"
 	@echo "  make prod-llm-cost     - 生產環境每月 LLM 花費"
@@ -174,8 +177,9 @@ prod-up: prod-backup
 	@echo "生產環境已啟動！"
 	@echo "  API: http://127.0.0.1:$${APP_PORT:-8000} (經 host nginx 對外)"
 
-# 同一次 make 內 prod-backup 只會跑一次:順序是 備份 → build → migrate → up
-prod-deploy: prod-backup prod-build prod-migrate prod-up
+# 備份 → build → migrate → up → 等 /health/ready,沒過就換回上一版 image
+prod-deploy:
+	COMPOSE="$(COMPOSE_PROD)" ./scripts/deploy.sh
 
 prod-down:
 	$(COMPOSE_PROD) down

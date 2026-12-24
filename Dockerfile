@@ -35,6 +35,10 @@ COPY docker-entrypoint.sh ./
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
 
+# sentry-sdk 會讀 SENTRY_RELEASE 當 release。放最後面,換 commit 不會讓前面的 layer 失效
+ARG GIT_COMMIT_SHA=unknown
+ENV SENTRY_RELEASE=${GIT_COMMIT_SHA}
+
 EXPOSE 8000
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

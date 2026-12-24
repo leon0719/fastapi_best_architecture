@@ -16,6 +16,7 @@
 - 只送「哪裡壞了」:`send_default_pii=False`、`max_request_body_size="never"`、不送區域變數與 breadcrumb;
   `_scrub_event` 只留訊息第一行、遮 email 與 bearer token、拿掉 request header/cookie/query string。
   新增會進事件的資料前先想:這會不會把個資或金鑰送到境外服務?
+- release 是 build 時的 commit SHA(`make prod-build` / `prod-deploy` 帶入,image 內的 `SENTRY_RELEASE`)。
 - 驗證:本機在 `.env.local` 設 DSN 後打 `GET /debug/sentry`(只有 `DEBUG=True` 才註冊這個路由)。
 
 ## CORS

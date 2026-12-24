@@ -118,7 +118,7 @@ docs/                       # 特定主題的規範（見 CLAUDE.md 的 Docs 清
 ## 正式環境
 
 ```bash
-make prod-deploy    # 備份 → build → migrate → up（使用 docker-compose.yml 與 .env.prod）
+make prod-deploy    # 備份 → build → migrate → up，沒通過健康檢查就自動回退（使用 docker-compose.yml 與 .env.prod）
 ```
 
 部署前確認 `.env.prod` 已填妥（`DEBUG=False` 時不安全的設定會擋下啟動）。nginx、備份還原、GitHub Actions 自動部署

@@ -230,7 +230,7 @@ jobs:
   # CD:CI 全過、push 到預設分支才跑。模板預設不部署:到 repo 的 Settings → Variables 設
   # DEPLOY_ENABLED=true 才啟用,並設好下列 secrets / variables(見 docs/deployment.md):
   #   secrets.DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY / DEPLOY_HOST_FINGERPRINT(主機 SSH 指紋,防中間人)
-  #   vars.DEPLOY_PATH(主機上的 repo 路徑)、vars.DEPLOY_APP_PORT(預設 8000)
+  #   vars.DEPLOY_PATH(主機上的 repo 路徑)
   deploy:
     needs: [quality, tests-integration, audit, sast, secrets, docker, nginx]
     if: >-
@@ -248,7 +248,6 @@ jobs:
         uses: appleboy/ssh-action@v1.2.0
         env:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-          APP_PORT: ${{ vars.DEPLOY_APP_PORT || '8000' }}
           BRANCH: ${{ github.ref_name }}
           HEALTH_RETRIES: "30"
         with:
@@ -256,7 +255,7 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          envs: DEPLOY_PATH,APP_PORT,BRANCH,HEALTH_RETRIES
+          envs: DEPLOY_PATH,BRANCH,HEALTH_RETRIES
           script_stop: true
           command_timeout: 30m
           script: |
@@ -265,17 +264,5 @@ jobs:
             git fetch origin "$BRANCH"
             git checkout "$BRANCH"
             git pull --ff-only origin "$BRANCH"
-            # 備份 → build → migrate → up(prod-deploy 內 prod-backup 只跑一次,失敗就中止)
+            # 備份 → build → migrate → up → 等 /health/ready;沒過會換回上一版並以非 0 結束(scripts/deploy.sh)
             make prod-deploy
-
-            # 輪詢 readiness(DB + Redis 都通才算),最多 HEALTH_RETRIES 次 × 5 秒
-            for i in $(seq 1 "$HEALTH_RETRIES"); do
-              if curl -fsS "http://127.0.0.1:${APP_PORT}/health/ready" > /dev/null; then
-                echo "deploy OK (attempt $i)"
-                exit 0
-              fi
-              sleep 5
-            done
-            echo "health check FAILED — app logs:"
-            docker logs --tail 100 fastapi-best-architecture
-            exit 1

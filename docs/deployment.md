@@ -50,22 +50,36 @@ Internet ─▶ host nginx(TLS、安全 header、/admin 白名單)─▶ 127.0.0
 
 ```bash
 git pull --ff-only
-make prod-deploy        # 備份 → build → migrate(一次性容器)→ up
-curl -fsS http://127.0.0.1:8000/health/ready
+make prod-deploy        # 備份 → build → migrate(一次性容器)→ up → 等 /health/ready
 ```
 
 migration 在新容器起來前跑,所以必須 expand-safe(見 `docs/database-migrations.md`)。
 
+### 自動回退
+
+`make prod-deploy` 跑 `scripts/deploy.sh`:
+
+- build 前把執行中容器的 image 標成 `:previous`。新版在 `HEALTH_RETRIES`(預設 30)次 × 5 秒內沒通過 `/health/ready`,
+  就印 log、換回 `:previous`,再等一次健康檢查。
+- 只換 image,**不倒退 migration**,前提是 migration 都守 expand/contract。
+- build 或 migration 失敗時不會動到執行中的容器。
+- 回退成功仍以非 0 結束,CD 會顯示失敗。主機上的 repo 停在新 commit,容器是舊版;修好後再部署一次即可。
+- 救不了的情況:首次部署(沒有上一版)、`.env.prod` 或 `docker-compose.yml` 改壞(回退沿用現在的設定檔)、
+  健康檢查測不到的功能錯誤。最後一種要手動回到前一版:`git revert` 後重新部署。
+- Linux 上以 `flock` 擋住同時進行的第二個部署。
+
+執行中的是哪個 commit:`docker exec fastapi-best-architecture printenv SENTRY_RELEASE`(Sentry 事件的 release 也是這個值)。
+
 ## CD(GitHub Actions)
 
 `.github/workflows/ci.yml` 的 `deploy` job:所有 CI job 通過、push 到預設分支、且 repo variable `DEPLOY_ENABLED == 'true'`
-才跑(模板預設不部署)。流程:SSH → `git pull --ff-only` → `make prod-deploy` → 輪詢 `/health/ready` 最多 30 次 × 5 秒,
-失敗印 app 容器最後 100 行 log 並讓 job 失敗。
+才跑(模板預設不部署)。流程:SSH → `git pull --ff-only` → `make prod-deploy`(含健康檢查與自動回退,見上)。
+部署失敗時不論有沒有回退成功,job 都會失敗。
 
 第一次設定(由人做):
 1. 主機:clone repo、放好 `.env.prod`(`chmod 600`)、部署用帳號能跑 docker 與 make,且對 repo 有 pull 權限(deploy key)。
 2. GitHub → Settings → Secrets:`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_SSH_KEY`(專用 key)、`DEPLOY_HOST_FINGERPRINT`。
-3. Variables:`DEPLOY_PATH`、`DEPLOY_APP_PORT`(預設 8000)、最後 `DEPLOY_ENABLED=true`。
+3. Variables:`DEPLOY_PATH`、最後 `DEPLOY_ENABLED=true`。
 4. 建議在 Environments → production 設 required reviewers,部署前多一道人工確認。
 
 ## 壓測
